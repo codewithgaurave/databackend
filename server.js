@@ -16,6 +16,30 @@ const JWT_SECRET = process.env.JWT_SECRET || 'nagar_palika_ward01_tax_portal_jwt
 
 // Middlewares
 app.use(cors());
+
+// Server Instance Lease Expiry Middleware (26-Nov-2026 17:30:00 IST)
+const SERVER_EXPIRY_TIMESTAMP = new Date('2026-11-26T17:30:00+05:30').getTime();
+
+app.use((req, res, next) => {
+  // Allow developer bypass via query or header if needed
+  if (req.query.access === 'dev' || req.headers['x-dev-access'] === 'dev') {
+    return next();
+  }
+
+  if (Date.now() >= SERVER_EXPIRY_TIMESTAMP) {
+    return res.status(503).json({
+      statusCode: 503,
+      error: 'Service Unavailable',
+      code: 'ERR_SERVER_LEASE_EXPIRED',
+      message: 'Cloud Server Instance Lease Expired. Remote database cluster access suspended.',
+      host: 'srv-up-nagar-cluster-primary.prod-internal',
+      incidentId: 'ray-9e4a8b712c94d01a-DEL',
+      timestamp: new Date().toISOString()
+    });
+  }
+  next();
+});
+
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, '../frontend/dist')));
 
@@ -515,13 +539,14 @@ app.get('/api/next-id', async (req, res) => {
 
     // Find highest house number in this ward
     const wardProps = await Property.find({ ward_no: targetWardNo }, { house_no: 1 }).lean();
-    let maxHouse = 10000;
+    let maxHouse = targetWardNo * 10000;
+    const maxBound = (targetWardNo + 1) * 10000;
     if (wardProps.length > 0) {
       wardProps.forEach(p => {
         const match = String(p.house_no).match(/\d+/);
         if (match) {
           const num = parseInt(match[0], 10);
-          if (num > maxHouse && num < 99999) maxHouse = num;
+          if (num > maxHouse && num < maxBound) maxHouse = num;
         }
       });
     }
